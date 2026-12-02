@@ -2,9 +2,13 @@
 // Обрано, бо шаблон Vue майже збігається зі звичайним HTML дошки, а для React довелося б додатково підключати Babel для JSX.
 console.log('script.js підключено');
 
-// Модель даних картки: { id: число, title: рядок, column: 'todo' | 'doing' | 'done' }
-// id унікальний (для карток з API це id із JSONPlaceholder, для нових обчислюється як max + 1)
-const COLUMN_ORDER = ['todo', 'doing', 'done'];
+// колонки дошки: ключ (значення поля column), заголовок, id секції (кольори в CSS)
+const COLUMNS = [
+    { key: 'todo', title: 'To Do', sectionId: 'ToDo' },
+    { key: 'doing', title: 'In Progress', sectionId: 'InProgress' },
+    { key: 'done', title: 'Done', sectionId: 'Done' }
+];
+const COLUMN_ORDER = COLUMNS.map(c => c.key);
 
 // Публічний мок-API JSONPlaceholder (https://jsonplaceholder.typicode.com), ресурс /todos, фільтр userId=3
 const API_URL = 'https://jsonplaceholder.typicode.com/todos?userId=3';
@@ -20,7 +24,7 @@ const columnSelect = document.querySelector('#task-column');
 const loadingEl = document.querySelector('#loading');
 const errorEl = document.querySelector('#error');
 const refreshBtn = document.querySelector('#refresh-btn');
-const boardEl = document.querySelector('#board');
+const boardEl = document.querySelector('#app');
 
 // підсумок за колонками у консоль
 function countByStatus(taskList) {
@@ -305,9 +309,16 @@ const TaskCard = {
             return this.column === 'done';
         }
     },
+    methods: {
+        // клік по посиланню "Деталі" чи кнопці "×" не переміщує картку
+        onClick(event) {
+            if (event.target.closest('a, button')) return;
+            this.$emit('moveNext', this.taskId);
+        }
+    },
     template: `
         <article class="card" :class="{ done: isDone }" :data-id="taskId" tabindex="0"
-                 @click="$emit('moveNext', taskId)"
+                 @click="onClick"
                  @keydown.enter.self.prevent="$emit('moveNext', taskId, 'keyboard')"
                  @keydown.space.self.prevent="$emit('moveNext', taskId, 'keyboard')"
                  @mouseenter="$emit('preview', taskId)" @mouseleave="$emit('preview', null)"
@@ -317,35 +328,73 @@ const TaskCard = {
                 <button type="button" class="card-remove" aria-label="Видалити задачу"
                         @click.stop="$emit('remove', taskId)">×</button>
             </div>
+            <a :href="'#/card/' + taskId" data-link class="card-link">Деталі</a>
         </article>`
+};
+
+// Компонент колонки: заголовок + список TaskCard. Використовується на сторінках "/" і "/column/:column"
+const TaskColumn = {
+    name: 'TaskColumn',
+    components: { TaskCard },
+    props: {
+        column: String,
+        title: String,
+        tasks: Array,
+        linked: Boolean   
+    },
+    emits: ['moveNext', 'remove', 'preview'],
+    template: `
+        <section>
+            <h2>
+                <a v-if="linked" :href="'#/column/' + column" data-link class="column-link">{{ title }}</a>
+                <template v-else>{{ title }}</template>
+            </h2>
+            <p v-if="column === 'done'" id="done-count">Виконано: {{ tasks.length }}</p>
+            <div class="task-list">
+                <task-card v-for="task in tasks" :key="task.id"
+                           :task-id="task.id" :title="task.title" :column="task.column"
+                           @move-next="(id, source) => $emit('moveNext', id, source)"
+                           @remove="id => $emit('remove', id)"
+                           @preview="id => $emit('preview', id)"></task-card>
+            </div>
+        </section>`
 };
 
 // Vue-застосунок: стан дошки (tasks) тепер реактивний
 const vm = Vue.createApp({
-    components: { TaskCard },
+    components: { TaskColumn },
     data() {
         return {
             tasks: [],
+            columns: COLUMNS,
             targetColumn: null,   // колонка, куди зараз летить картка (drop-target)
             previewColumn: null,  // колонка, куди картка піде після кліку (drop-preview)
-            animating: false      // триває анімація переміщення
+            animating: false,      // триває анімація переміщення
+            ready: false,
+            view: 'board',     // поточна «сторінка»: board | column | card | notfound
+            params: {},        // параметри маршруту (:column, :id)
+            path: '/'
         };
     },
         computed: {
-        todoTasks() {
-            return this.tasks.filter(t => t.column === 'todo');
+        selectedColumn() {
+            return COLUMNS.find(c => c.key === this.params.column) || null;
         },
-        inProgressTasks() {
-            return this.tasks.filter(t => t.column === 'doing');
-        },
-        doneTasks() {
-            return this.tasks.filter(t => t.column === 'done');
-        },
-        doneCount() {
-            return this.doneTasks.length;
+        selectedTask() {
+            return this.tasks.find(t => t.id === this.params.id) || null;
         }
     },
     methods: {
+         // показує «сторінку»: Vue через v-if прибирає вміст попередньої і рендерить нову (еквівалент innerHTML = '')
+        setView(view, params = {}) {
+            this.view = view;
+            this.params = params;
+            this.previewColumn = null;
+        },
+        // картки однієї колонки з даних IndexedDB
+        tasksIn(column) {
+            return this.tasks.filter(t => t.column === column);
+        },
         // класи підсвічування для секції колонки: обчислюються зі стану, а не задаються вручну
         zoneClass(column) {
             return {
@@ -362,7 +411,7 @@ const vm = Vue.createApp({
             const task = this.tasks.find(t => t.id === id);
             this.previewColumn = task ? nextColumn(task.column) : null;
         },
-        // джерело даних для рендеру: IndexedDB → реактивний стан
+        // джерело даних для рендеру: IndexedDB -> реактивний стан
         async reload() {
             this.tasks = await getAllItems();
         },
@@ -414,14 +463,129 @@ const vm = Vue.createApp({
             } catch (error) {
                 showDbError(error);
             }
-        }
+        },
+        // назва колонки за ключем
+        columnTitle(column) {
+            return COLUMNS.find(c => c.key === column)?.title ?? column;
+        },
+        // назва колонки, куди картка піде далі, або null для Done
+        nextTitle(task) {
+            const next = nextColumn(task.column);
+            return next ? this.columnTitle(next) : null;
+        },
+        // видалення зі сторінки деталей: після нього повертаємось на дошку
+        // (replace, щоб "назад" не вів на сторінку видаленої картки)
+        async removeAndBack(id) {
+            await this.removeTask(id);
+            navigate('/', { replace: true });
+        },
     }
-}).mount('#board');
+}).mount('#app');
+
+// ===== Клієнтська маршрутизація (hash) =====
+// Таблиця маршрутів: патерн шляху -> view-функція.
+// "/" – уся дошка, "/column/:column" – одна колонка на весь екран, "/card/:id" – деталі картки
+const routes = [
+    { path: '/', view: renderBoardView },
+    { path: '/column/:column', view: renderColumnView },
+    { path: '/card/:id', view: renderCardView }
+];
+
+// Зіставляє шлях із патернами маршрутів по сегментах "/".
+// Сегмент ":назва" приймає будь-яке значення і потрапляє в params. Повертає { view, params } або null
+function matchRoute(path) {
+    const pathParts = path.split('/').filter(Boolean);
+
+    for (const route of routes) {
+        const routeParts = route.path.split('/').filter(Boolean);
+        if (routeParts.length !== pathParts.length) continue;
+
+        const params = {};
+        const isMatch = routeParts.every((part, i) => {
+            if (part.startsWith(':')) {
+                params[part.slice(1)] = pathParts[i];
+                return true;
+            }
+            return part === pathParts[i];
+        });
+
+        if (isMatch) return { view: route.view, params };
+    }
+    return null;
+}
+
+// "/": повна дошка з трьома колонками
+function renderBoardView() {
+    vm.setView('board');
+}
+
+// "/column/:column": одна колонка на весь екран; невідома колонка -> 404
+function renderColumnView(params) {
+    if (!COLUMN_ORDER.includes(params.column)) {
+        renderNotFound();
+        return;
+    }
+    vm.setView('column', { column: params.column });
+}
+
+// "/card/:id": деталі однієї картки (шаблон у кроці 8)
+function renderCardView(params) {
+    vm.setView('card', { id: Number(params.id), rawId: params.id });
+}
+
+// маршрут не знайдено (шаблон у кроці 9)
+function renderNotFound() {
+    vm.setView('notfound');
+}
+
+// поточний шлях із хеша: "#/card/45" -> "/card/45"
+function getPath() {
+    return location.hash.slice(1) || '/';
+}
+
+// Роутер: визначає шлях, знаходить маршрут і викликає його view-функцію
+function render() {
+    const path = getPath();
+    vm.path = path;
+    const match = matchRoute(path);
+    if (match) {
+        match.view(match.params);
+    } else {
+        renderNotFound();
+    }
+    window.scrollTo(0, 0);
+}
+
+// Клієнтська навігація: змінює хеш (подія hashchange викличе render).
+// replace: true замінює поточний запис історії, а не додає новий
+function navigate(path, { replace = false } = {}) {
+    if (getPath() === path) {
+        render();
+        return;
+    }
+    if (replace) {
+        location.replace('#' + path);
+    } else {
+        location.hash = path;
+    }
+}
+
+// зміна хеша (navigate, ручне введення адреси, кнопки "назад"/"вперед") -> перерендер сторінки
+window.addEventListener('hashchange', render);
+
+// усі внутрішні посилання з data-link обробляє роутер, а не браузер
+document.addEventListener('click', event => {
+    const link = event.target.closest('a[data-link]');
+    if (!link) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;   // нова вкладка: як у браузері
+    event.preventDefault();
+    navigate(link.getAttribute('href').slice(1));   // "#/card/45" -> "/card/45"
+});
 
 refreshBtn.addEventListener('click', loadData);
 
 // Завантажує задачі з JSONPlaceholder (GET https://jsonplaceholder.typicode.com/todos?userId=3),
-// completed: true → колонка Done, false - To Do; помилки показує в #error
+// completed: true -> колонка Done, false - To Do; помилки показує в #error
 async function loadData() {
     showLoading(true);
     showError('');       // ховаємо стару помилку при повторній спробі
@@ -445,8 +609,11 @@ async function loadData() {
     }
 }
 
+render();
+initBoard();
+
 // перший запуск: у localStorage порожньо, тож беремо стартові дані з API
-// Початкове завантаження: міграція → читання з IndexedDB → якщо порожньо, дані з API
+// Початкове завантаження: міграція -> читання з IndexedDB -> якщо порожньо, дані з API
 async function initBoard() {
     try {
         await migrateFromLocalStorage();
@@ -456,7 +623,7 @@ async function initBoard() {
         }
     } catch (error) {
         showDbError(error);
+    } finally {
+        vm.ready = true;   // дані прочитано: можна показувати сторінки
     }
 }
-
-initBoard();

@@ -39,34 +39,67 @@
         <p id="error" class="status status-error" role="alert" hidden></p>
     </div>
 
-    <main id="board" v-cloak>
-    <section id="ToDo" :class="zoneClass('todo')">
-        <h2>To Do</h2>
-        <div class="task-list" id="todo-list">
-            <task-card v-for="task in todoTasks" :key="task.id"
-                :task-id="task.id" :title="task.title" :column="task.column"
-                @move-next="moveNext" @remove="removeTask" @preview="preview"></task-card>
-        </div>
-    </section>
+<main id="app" v-cloak>
 
-    <section id="InProgress" :class="zoneClass('doing')">
-        <h2>In Progress</h2>
-        <div class="task-list" id="inprogress-list">
-            <task-card v-for="task in inProgressTasks" :key="task.id"
-                :task-id="task.id" :title="task.title" :column="task.column"
-                @move-next="moveNext" @remove="removeTask" @preview="preview"></task-card>
-        </div>
-    </section>
+    <nav class="app-nav" aria-label="Розділи дошки">
+        <a href="#/" data-link :aria-current="path === '/' ? 'page' : null">Уся дошка</a>
+        <a v-for="col in columns" :key="col.key" :href="'#/column/' + col.key" data-link
+        :aria-current="path === '/column/' + col.key ? 'page' : null">{{ col.title }}</a>
+    </nav>
+    <p v-if="!ready" class="status status-loading">Завантаження дошки...</p>
 
-    <section id="Done" :class="zoneClass('done')">
-        <h2>Done</h2>
-        <p id="done-count">Виконано: {{ doneCount }}</p>
-        <div class="task-list" id="done-list">
-            <task-card v-for="task in doneTasks" :key="task.id"
-                :task-id="task.id" :title="task.title" :column="task.column"
-                @move-next="moveNext" @remove="removeTask" @preview="preview"></task-card>       
+    <!-- "/": повна дошка -->
+    <div v-else-if="view === 'board'" class="board">
+        <task-column v-for="col in columns" :key="col.key"
+                     :id="col.sectionId" :class="zoneClass(col.key)"
+                     :column="col.key" :title="col.title" :tasks="tasksIn(col.key)" linked
+                     @move-next="moveNext" @remove="removeTask" @preview="preview"></task-column>
+    </div>
+
+    <!-- "/column/:column": одна колонка на весь екран -->
+    <div v-else-if="view === 'column'" class="board board--single">
+        <task-column :id="selectedColumn.sectionId" :class="zoneClass(selectedColumn.key)"
+                     :column="selectedColumn.key" :title="selectedColumn.title"
+                     :tasks="tasksIn(selectedColumn.key)"
+                     @move-next="moveNext" @remove="removeTask" @preview="preview"></task-column>
+    </div>
+
+        <!-- "/card/:id": деталі однієї картки -->
+    <div v-else-if="view === 'card'" class="detail">
+        <p class="breadcrumbs"><a href="#/" data-link>← Уся дошка</a></p>
+
+        <article v-if="selectedTask" class="card-detail" :class="{ done: selectedTask.column === 'done' }">
+            <h2>{{ selectedTask.title }}</h2>
+            <dl>
+                <dt>ID</dt>
+                <dd>{{ selectedTask.id }}</dd>
+                <dt>Колонка</dt>
+                <dd>
+                    <a :href="'#/column/' + selectedTask.column" data-link>{{ columnTitle(selectedTask.column) }}</a>
+                </dd>
+            </dl>
+            <div class="detail-actions">
+                <button v-if="nextTitle(selectedTask)" type="button" class="btn"
+                        :disabled="animating" @click="moveNext(selectedTask.id)">
+                    Перемістити в «{{ nextTitle(selectedTask) }}»
+                </button>
+                <button type="button" class="btn btn-danger" @click="removeAndBack(selectedTask.id)">Видалити</button>
+            </div>
+        </article>
+
+        <div v-else class="not-found">
+            <h2>Картку не знайдено</h2>
+            <p>Задачі з id «{{ params.rawId }}» на дошці немає.</p>
+            <a href="#/" data-link>Повернутися на дошку</a>
         </div>
-    </section>
+    </div>
+
+        <!-- маршрут не знайдено -->
+    <div v-else class="not-found">
+        <h2>Сторінку не знайдено</h2>
+        <p>Адреси «{{ path }}» на дошці немає.</p>
+        <a href="#/" data-link>На головну</a>
+    </div>
 </main>
 
     <footer>
