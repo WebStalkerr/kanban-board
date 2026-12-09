@@ -4,3 +4,6 @@ env/
 .vscode/
 .DS_Store
 .env
+
+# залежності npm: відновлюються командою npm install у теці server/
+node_modules/

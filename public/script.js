@@ -10,8 +10,9 @@ const COLUMNS = [
 ];
 const COLUMN_ORDER = COLUMNS.map(c => c.key);
 
-// Публічний мок-API JSONPlaceholder (https://jsonplaceholder.typicode.com), ресурс /todos, фільтр userId=3
-const API_URL = 'https://jsonplaceholder.typicode.com/todos?userId=3';
+// Власний API: Express-сервер у server/, GET /api/tasks.
+// Відносний шлях -> запит іде на той самий origin, з якого відкрито сторінку (localhost:3000)
+const API_URL = '/api/taskss';
 
 // Схема IndexedDB: база KanbanDB, версія 1, object store "cards" з ключем id
 const DB_NAME = 'KanbanDB';
@@ -194,13 +195,30 @@ function showDbError(error) {
     console.error('Помилка IndexedDB:', error);
 }
 
-// перетворює об'єкт todo з API на картку: { id, title, column }
-function mapTodoToTask(todo) {
+// задача з локального API вже має форму картки { id, title, column }; беремо лише потрібні поля
+function toCard(task) {
     return {
-        id: todo.id,
-        title: todo.title,
-        column: todo.completed ? 'done' : 'todo'
+        id: task.id,
+        title: task.title,
+        column: task.column
     };
+}
+
+// Синхронізує колонку задачі з сервером (PATCH /api/tasks/:id).
+// Основне сховище клієнта — IndexedDB, тому збій сервера не скасовує переміщення, а лише пишеться в консоль
+async function patchTaskColumn(id, column) {
+    try {
+        const response = await fetch(`${API_URL}/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ column })
+        });
+        if (!response.ok) {
+            throw new Error(`Сервер відповів кодом ${response.status}`);
+        }
+    } catch (error) {
+        console.warn(`Не вдалося оновити задачу ${id} на сервері:`, error);
+    }
 }
 
 // наступна колонка для картки або null, якщо вона вже в Done (порядок береться з COLUMN_ORDER)
@@ -445,6 +463,7 @@ const vm = Vue.createApp({
                     await updateItem({ id: task.id, title: task.title, column: target });
                     await this.reload();
                 }, task.id);
+                patchTaskColumn(task.id, target);   // без await: анімація не чекає мережі
             } catch (error) {
                 showDbError(error);
             } finally {
@@ -584,8 +603,7 @@ document.addEventListener('click', event => {
 
 refreshBtn.addEventListener('click', loadData);
 
-// Завантажує задачі з JSONPlaceholder (GET https://jsonplaceholder.typicode.com/todos?userId=3),
-// completed: true -> колонка Done, false - To Do; помилки показує в #error
+// Завантажує задачі з власного сервера (GET /api/tasks) і зберігає їх в IndexedDB; помилки показує в #error
 async function loadData() {
     showLoading(true);
     showError('');       // ховаємо стару помилку при повторній спробі
@@ -596,7 +614,7 @@ async function loadData() {
         }
         const data = await response.json();
 
-        await replaceAllItems(data.map(mapTodoToTask));   // записуємо дані з API в IndexedDB
+        await replaceAllItems(data.map(toCard));
         await vm.reload();                                // рендеримо з IndexedDB
         countByStatus(vm.tasks);
     } 
