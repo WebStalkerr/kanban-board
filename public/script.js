@@ -26,6 +26,7 @@ const loadingEl = document.querySelector('#loading');
 const errorEl = document.querySelector('#error');
 const refreshBtn = document.querySelector('#refresh-btn');
 const boardEl = document.querySelector('#app');
+const toastArea = document.querySelector('#toast-area');
 
 // підсумок за колонками у консоль
 function countByStatus(taskList) {
@@ -193,6 +194,19 @@ function showError(message) {
 function showDbError(error) {
     showError('Локальне сховище недоступне, зміни не буде збережено після перезавантаження.');
     console.error('Помилка IndexedDB:', error);
+}
+
+// Показує сповіщення на 3 секунди: before + назва задачі жирним + after.
+function showToast(before, title, after) {
+    const msg = document.createElement('p');
+    msg.className = 'toast';
+
+    const strong = document.createElement('strong');
+    strong.textContent = title;
+
+    msg.append(before, strong, after);
+    toastArea.append(msg);
+    setTimeout(() => msg.remove(), 3000);
 }
 
 // задача з локального API вже має форму картки { id, title, column }; беремо лише потрібні поля
@@ -403,7 +417,7 @@ const vm = Vue.createApp({
         }
     },
     methods: {
-         // показує «сторінку»: Vue через v-if прибирає вміст попередньої і рендерить нову (еквівалент innerHTML = '')
+         // показує «сторінку»: Vue через v-if прибирає вміст попередньої і рендерить нову
         setView(view, params = {}) {
             this.view = view;
             this.params = params;
@@ -444,6 +458,7 @@ const vm = Vue.createApp({
                     await addItem(newTask);
                     await this.reload();
                 });
+                showToast('Задачу ', title, ' додано');
             } catch (error) {
                 showDbError(error);
             }
@@ -464,6 +479,7 @@ const vm = Vue.createApp({
                     await this.reload();
                 }, task.id);
                 patchTaskColumn(task.id, target);   // без await: анімація не чекає мережі
+                showToast('Задачу ', task.title, ` переміщено в «${this.columnTitle(target)}»`);
             } catch (error) {
                 showDbError(error);
             } finally {
@@ -474,11 +490,15 @@ const vm = Vue.createApp({
         },
         async removeTask(id) {
             this.previewColumn = null;
+            const task = this.tasks.find(t => t.id === id);
             try {
                 await flipCards(async () => {
                     await deleteItem(id);
                     await this.reload();
                 });
+                if (task) {
+                    showToast('Задачу ', task.title, ' видалено');
+                }
             } catch (error) {
                 showDbError(error);
             }
