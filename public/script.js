@@ -12,7 +12,7 @@ const COLUMN_ORDER = COLUMNS.map(c => c.key);
 
 // Власний API: Express-сервер у server/, GET /api/tasks.
 // Відносний шлях -> запит іде на той самий origin, з якого відкрито сторінку (localhost:3000)
-const API_URL = '/api/taskss';
+const API_URL = '/api/tasks';
 
 // Схема IndexedDB: база KanbanDB, версія 1, object store "cards" з ключем id
 const DB_NAME = 'KanbanDB';
